@@ -91,7 +91,7 @@ small,.mut{color:var(--mut)}
     <button id="norm" aria-pressed="false">Normale</button>
   </div>
   <div class="row" style="margin-top:8px">
-    <label class="file">📂 Carica MIDI<input type="file" id="f1" accept=".mid,.midi,audio/midi"></label>
+    <label class="file">📂 Carica MIDI<input type="file" id="f1" accept=".mid,.midi,.kar,audio/midi"></label>
     <label class="file">📂 MIDI semplificato per questa canzone<input type="file" id="f2" accept=".mid,.midi,audio/midi"></label>
     <select id="part" aria-label="Parte del MIDI con la melodia" hidden></select>
   </div>
@@ -101,7 +101,8 @@ small,.mut{color:var(--mut)}
     <label class="file">♻ Ripristina backup<input type="file" id="imp" accept=".json,application/json"></label>
   </div>
   <p id="saved" class="mut" role="status" style="margin:8px 0"></p>
-  <small>Con un solo MIDI, la versione semplificata viene creata in automatico: circa una nota per battito e meno tasti neri.</small>
+  <small style="display:block;margin-bottom:6px">Melodia sbagliata? Scegli un'altra traccia dal menu e premi ▶ Ascolta finché riconosci la canzone. La ★ è quella consigliata.</small>
+  <small>Con un solo MIDI, la versione semplificata viene creata in automatico: senza le note più veloci e meno tasti neri.</small>
 </section>
 
 <section class="card">
@@ -132,7 +133,8 @@ const nm=m=>NAMES[m%12], col=m=>COL[nm(m)[0]];
 const black=m=>nm(m).length>1;
 
 /* ---------- MIDI ---------- */
-function parseMidi(buf){
+function parseMidi(buf,title=""){
+  const words=title.toLowerCase().split(/[^a-z]+/).filter(w=>w.length>3);
   const d=new DataView(buf);let p=0;
   const str=n=>{let s="";while(n--)s+=String.fromCharCode(d.getUint8(p++));return s};
   const u32=()=>{const v=d.getUint32(p);p+=4;return v},u16=()=>{const v=d.getUint16(p);p+=2;return v};
@@ -144,7 +146,7 @@ function parseMidi(buf){
   for(let t=0;t<nt&&p+8<=d.byteLength;t++){
     const id=str(4),len=u32(),end=Math.min(p+len,d.byteLength);
     if(id!=="MTrk"){p=end;t--;continue}
-    let tick=0,st=0,name="";const open={};
+    let tick=0,st=0,name="";const open={},prog={};
     while(p<end){
       tick+=vl();let b=d.getUint8(p);
       if(b&128){p++;if(b<0xF0)st=b}else b=st;
@@ -156,12 +158,13 @@ function parseMidi(buf){
       else{
         const hi=b&0xF0,ch=b&15,a=d.getUint8(p++);let v=0;
         if(hi!==0xC0&&hi!==0xD0)v=d.getUint8(p++);
+        if(hi===0xC0)prog[ch]=a;
         if(ch===9)continue;
         const key=t+":"+ch,o=key+":"+a;
         if(hi===0x90&&v){(open[o]=open[o]||[]).push(tick)}
         else if(hi===0x80||(hi===0x90&&!v)){
           const s=open[o]&&open[o].shift();
-          if(s!==undefined){(parts[key]=parts[key]||{name:name||"Traccia "+(t+1),notes:[]}).notes.push({m:a,s,e:tick})}
+          if(s!==undefined){(parts[key]=parts[key]||{name:name||(nt>1?"Traccia "+(t+1):"Canale "+(ch+1)),prog:prog[ch]||0,notes:[]}).notes.push({m:a,s,e:tick})}
         }
       }
     }
@@ -169,8 +172,18 @@ function parseMidi(buf){
   }
   const list=Object.values(parts);
   if(!list.length)throw Error("Nel file non ci sono note suonabili.");
-  const score=x=>{const avg=x.notes.reduce((s,n)=>s+n.m,0)/x.notes.length;
-    return avg+Math.min(x.notes.length,60)/4+(/melod|lead|voice|vocal|canto|right/i.test(x.name)?100:0)};
+  /* la melodia di solito: si chiama così, suona una nota alla volta, sta in zona centrale */
+  const score=x=>{
+    const n=[...x.notes].sort((a,b)=>a.s-b.s),len=n.length;
+    const mono=n.filter((v,i)=>!i||v.s>=n[i-1].e-div/8).length/len;
+    const avg=n.reduce((t,v)=>t+v.m,0)/len;
+    let r=mono*60+Math.min(len,200)/10+(avg>=60&&avg<=84?25:avg<52?-40:0);
+    if(/melod|lead|voice|vocal|canto|solo/i.test(x.name))r+=100;
+    if(words.some(w=>x.name.toLowerCase().includes(w)))r+=80;
+    if(x.prog>=52&&x.prog<=54)r+=40;
+    if(/bass|drum|chord|accom|pad|string/i.test(x.name)||(x.prog>=32&&x.prog<=39))r-=60;
+    if(new Set(n.map(v=>v.m)).size<4||len<12)r-=50;
+    return r};
   list.sort((a,b)=>score(b)-score(a));
   tempos.sort((a,b)=>a[0]-b[0]);
   return {parts:list,div,tempo:tempos.length?tempos[0][1]:500000};
@@ -193,7 +206,9 @@ function fit(seq){
 }
 function simplify(seq){
   const out=[];let last=-1;
-  for(const n of seq){const beat=Math.floor(n.s+.05);if(beat!==last){out.push({...n});last=beat}}
+  const gaps=seq.slice(1).map((n,i)=>n.s-seq[i].s).sort((a,b)=>a-b);
+  const step=Math.min(1,Math.max(.25,gaps[gaps.length>>1]||1));
+  for(const n of seq){const slot=Math.floor((n.s+.05)/step);if(slot!==last){out.push({...n});last=slot}}
   out.forEach((n,i)=>{const nx=out[i+1];n.d=nx?Math.min(2,nx.s-n.s):Math.max(1,n.d)});
   let best=0,cost=1e9;
   for(const t of [0,1,-1,2,-2,3,-3,4,-4,5,-5,6]){const c=out.filter(n=>black(n.m+t+120)).length;if(c<cost){cost=c;best=t}}
@@ -202,11 +217,12 @@ function simplify(seq){
 
 /* ---------- canzoni incluse (dominio pubblico) ---------- */
 const P={C:60,D:62,E:64,F:65,G:67,A:69,B:71,c:72};
-function tune(str){let s=0;return str.trim().split(/\s+/).map(x=>{const d=x.endsWith("-")?2:x.endsWith(".")?.5:1;const n={m:P[x[0]],s,d};s+=d;return n})}
+function tune(str){let s=0;return str.trim().split(/\s+/).map(x=>{const d=x.endsWith("=")?4:x.endsWith("~")?1.5:x.endsWith("-")?2:x.endsWith(".")?.5:1;const n={m:P[x[0]],s,d};s+=d;return n})}
 const BUILTIN=[
  ["Twinkle Twinkle (Ah! vous dirai-je)","C C G G A A G- F F E E D D C- G G F F E E D- G G F F E E D- C C G G A A G- F F E E D D C-"],
  ["Inno alla gioia","E E F G G F E D C C D E E D D- E E F G G F E D C C D E D C C-"],
  ["Mary Had a Little Lamb","E D C D E E E- D D D- E G G- E D C D E E E E D D E D C-"],
+ ["Jingle Bells","E E E- E E E- E G C~ D. E= F F F~ F. F E E E. E. E D D E D- G- E E E- E E E- E G C~ D. E= F F F~ F. F E E E. E. G G F D C="],
  ["Fra Martino","C D E C C D E C E F G- E F G- G. A. G. F. E C G. A. G. F. E C C G C- C G C-"]
 ].map(([t,s])=>({title:t,normal:tune(s),easy:null}));
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
@@ -224,7 +240,7 @@ function loadSong(){
   const s=songs()[cur];
   midi=s.parts?{parts:s.parts,div:s.div,tempo:s.tempo,index:cur}:null;
   $("part").hidden=!midi||s.parts.length<2;
-  if(midi){$("part").replaceChildren(...s.parts.map((p,i)=>new Option("Melodia: "+p.name+" ("+p.notes.length+" note)",i)));$("part").value=s.part||0}
+  if(midi){$("part").replaceChildren(...s.parts.map((p,i)=>new Option(label(p,i),i)));$("part").value=s.part||0}
   $("del").hidden=cur<BUILTIN.length;store.set("pb-last",s.title);
   seq=version==="easy"?(s.easy||simplify(s.normal)):s.normal;
   $("easy").setAttribute("aria-pressed",version==="easy");$("norm").setAttribute("aria-pressed",version==="normal");
@@ -362,6 +378,8 @@ $("listen").onclick=play;
 $("restart").onclick=()=>{mode==="song"?loadSong():exercise(exName)};
 $("skip").onclick=()=>{if(pos<seq.length){pos++;errors++;render();if(pos===seq.length)finish()}};
 document.querySelectorAll("[data-ex]").forEach(b=>b.onclick=()=>{exercise(b.dataset.ex);scrollTo({top:0,behavior:"smooth"})});
+const FAM=["piano","percussioni intonate","organo","chitarra","basso","archi","ensemble","ottoni","ance","flauti","synth","synth pad","effetti","etnico","percussivo","effetti"];
+const label=(p,i)=>(i?"":"★ ")+(i+1)+". "+p.name+(p.prog===undefined?"":" · "+FAM[p.prog>>3])+" ("+p.notes.length+" note)";
 function saveMine(){
   const ok=store.set("pb-songs",mine);
   $("saved").textContent=ok?"Basi salvate su questo dispositivo: "+mine.length:"Spazio esaurito o bloccato: questa base non è stata salvata.";
@@ -373,7 +391,7 @@ function usePart(i){
 $("f1").onchange=async e=>{
   const f=e.target.files[0];if(!f)return;
   try{
-    const x=parseMidi(await f.arrayBuffer()),title=f.name.replace(/\.midi?$/i,"");
+    const x=parseMidi(await f.arrayBuffer(),f.name.replace(/\.(midi?|kar)$/i,"")),title=f.name.replace(/\.(midi?|kar)$/i,"");
     if(BUILTIN.some(s=>s.title===title))throw Error("Rinomina il file: questo nome è di una canzone inclusa.");
     mine=mine.filter(s=>s.title!==title);mine.push({title,normal:[],easy:null,parts:x.parts,div:x.div,tempo:x.tempo});
     cur=songs().length-1;midi={...x,index:cur};
