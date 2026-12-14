@@ -23,8 +23,8 @@ button:focus-visible,select:focus-visible,.file:focus-within{outline:3px solid #
 small,.mut{color:var(--mut)}
 #stage{text-align:center}
 #big{font-size:clamp(4rem,18vw,7.5rem);font-weight:900;line-height:1.1}
-#queue{display:flex;justify-content:center;gap:6px;min-height:52px;align-items:center;overflow:hidden}
-.n{min-width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800}
+#queue{display:flex;justify-content:safe center;gap:6px;padding:4px;min-height:60px;align-items:center;overflow:hidden}
+.n{flex:none;min-width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800}
 .n:first-child{min-width:52px;height:52px;box-shadow:0 0 0 4px var(--ink)}
 #msg{font-size:1.2rem;font-weight:800;min-height:1.6em}
 #bar{height:12px;background:#dde3f5;border-radius:9px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:var(--ok)}
@@ -47,7 +47,7 @@ small,.mut{color:var(--mut)}
 <body>
 <main>
 <header>
-  <h1>🐱 CioPiano</h1>
+  <h1><img src="icon-192.png" alt="" width="44" height="44" style="border-radius:10px;vertical-align:middle"> CioPiano</h1>
   <div class="row">
     <button id="mic" class="main">🎤 Accendi microfono</button>
     <div id="meter" aria-hidden="true"><i></i></div>
