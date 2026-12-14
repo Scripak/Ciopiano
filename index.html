@@ -43,6 +43,11 @@ small,.mut{color:var(--mut)}
 @keyframes shake{25%{transform:rotate(-10deg)}75%{transform:rotate(10deg)}}
 @media (prefers-reduced-motion:reduce){#cat{animation:none!important}}
 select{max-width:100%;min-width:0;text-overflow:ellipsis}
+#game{display:block;background:#1d2547;border-radius:12px 12px 0 0}
+main.game #big,main.game #queue,main.game #kbcard,main:not(.game) #game,main:not(.game) .gameonly{display:none}
+main.game #cat{width:72px}
+main.game #kbwrap{margin:6px 0}
+#score{font-size:1.3rem;font-weight:900}
 </style>
 </head>
 <body>
@@ -67,20 +72,27 @@ select{max-width:100%;min-width:0;text-overflow:ellipsis}
 <path d="M240 222h32l-16 18Z" fill="#e5566f"/>
 <path d="M226 250q15 20 30-6q15 26 30 6" fill="none" stroke="#1d2547" stroke-width="8" stroke-linecap="round"/>
 <g stroke="#1d2547" stroke-width="6" stroke-linecap="round"><path d="M166 232L92 220M168 256L98 270M346 232L420 220M344 256L414 270"/></g></g></svg>
+  <div class="row" style="justify-content:center">
+    <button id="vGame">🎮 Gioco</button><button id="vNotes">🔤 Note</button>
+    <span class="gameonly row"><button id="wait">Aspetta me</button><button id="race">⚡ Sfida</button></span>
+  </div>
   <div id="title" class="mut"></div>
+  <div id="score" class="gameonly" role="status"></div>
   <div id="big">–</div>
   <div id="queue"></div>
   <div id="msg" role="status"></div>
+  <div id="slot"></div>
   <div id="bar"><i></i></div>
   <div class="row" style="justify-content:center;margin-top:10px">
+    <button id="go" class="main" hidden>🚀 Via!</button>
     <button id="listen">▶ Ascolta</button>
     <button id="restart">↺ Ricomincia</button>
     <button id="skip">Salta nota</button>
   </div>
 </section>
 
-<section class="card">
-  <div id="kbwrap"><div id="kb"></div></div>
+<section class="card" id="kbcard">
+  <div id="kbwrap"><canvas id="game" aria-label="Note che scendono sui tasti"></canvas><div id="kb"></div></div>
   <small>44 tasti, dal F grave al C acuto. Il pallino • segna il C centrale. Puoi anche toccare i tasti sullo schermo.</small>
 </section>
 
@@ -121,7 +133,7 @@ select{max-width:100%;min-width:0;text-overflow:ellipsis}
 <section class="card">
   <label class="row"><input type="checkbox" id="oct"> Richiedi anche l'ottava esatta (più difficile)</label>
   <label class="row">Sensibilità microfono <input type="range" id="sens" min="1" max="10" value="6"></label>
-  <label class="row">Velocità ascolto <input type="range" id="speed" min="40" max="120" value="80"></label>
+  <label class="row">Velocità (ascolto e sfida) <input type="range" id="speed" min="40" max="120" value="80"></label>
 </section>
 </main>
 
@@ -261,7 +273,10 @@ function exercise(k){
   seq=ms.map((m,i)=>({m,s:i,d:1}));begin(t);
   if(k==="echo")play();
 }
-function begin(t){stopPlay();mood();pos=0;errors=0;$("title").textContent=t;say("");render()}
+function begin(t){stopPlay();mood();pos=0;errors=0;points=0;combo=0;running=false;$("title").textContent=t;say("");
+  const gaps=seq.slice(1).map((n,i)=>n.s-seq[i].s).filter(g=>g>0).sort((a,b)=>a-b);
+  ppb=Math.max(40,Math.min(200,64/(gaps[gaps.length>>1]||1)));
+  now=seq.length?seq[0].s-(style==="race"?3:2):0;layout();render();score()}
 function say(t,c){$("msg").textContent=t;$("msg").style.color=c||"var(--ink)"}
 const hidden=()=>mode==="ex"&&exName==="echo";
 function render(){
@@ -271,7 +286,7 @@ function render(){
   $("big").textContent=n?(hidden()?"?":nm(n.m)):"🎉";
   $("big").style.color=n&&!hidden()?col(n.m):"var(--ink)";
   $("queue").replaceChildren(...seq.slice(pos,pos+7).map(x=>{const e=document.createElement("div");e.className="n";e.textContent=hidden()?"?":nm(x.m);e.style.background=hidden()?"#5d668a":col(x.m);return e}));
-  if(n&&!hidden()){const k=$("k"+n.m);k.classList.add("t");k.style.setProperty("--c",col(n.m));
+  if(n&&!hidden()&&$("k"+n.m)&&!(gameOn()&&style==="race")){const k=$("k"+n.m);k.classList.add("t");k.style.setProperty("--c",col(n.m));
     const w=$("kbwrap");w.scrollLeft=k.offsetLeft-w.clientWidth/2}
 }
 let catT;
@@ -279,6 +294,13 @@ function mood(c){const e=$("cat");clearTimeout(catT);e.classList.remove("happy",
 function flash(m,c){const k=$("k"+m);if(!k)return;k.classList.add(c);setTimeout(()=>k.classList.remove(c),350)}
 function played(m){
   const n=seq[pos];if(!n||playing)return;
+  if(gameOn()&&style==="race"){
+    if(!running)return;
+    const good=$("oct").checked?m===n.m:m%12===n.m%12;
+    if(good&&now>=n.s-win()){combo++;points+=10*Math.min(5,1+Math.floor(combo/5));flash(n.m,"good");mood("happy");pos++;say(rnd(["Preso! ⭐","Grande!","Super!"]),"var(--ok)");render();score();if(pos===seq.length)end()}
+    else if(!good&&now>=n.s-win()){combo=0;errors++;flash(m,"bad");mood("oops");score()}
+    return;
+  }
   const ok=$("oct").checked?m===n.m:m%12===n.m%12;
   if(ok){
     flash(n.m,"good");mood("happy");pos++;say(rnd(["Bravo! ⭐","Giusto!","Perfetto!","Avanti così!"]),"var(--ok)");
@@ -304,13 +326,15 @@ function beep(m,when,dur){
   g.gain.setValueAtTime(0,when);g.gain.linearRampToValueAtTime(.25,when+.02);g.gain.exponentialRampToValueAtTime(.001,when+dur);
   o.connect(g).connect(a.destination);o.start(when);o.stop(when+dur+.05);oscs.push(o);
 }
-function stopPlay(){timers.forEach(clearTimeout);timers=[];oscs.forEach(o=>{try{o.stop()}catch{}});oscs=[];playing=false;$("listen").textContent="▶ Ascolta"}
+function stopPlay(){timers.forEach(clearTimeout);timers=[];oscs.forEach(o=>{try{o.stop()}catch{}});oscs=[];playing=false;playRef=null;$("listen").textContent="▶ Ascolta"}
 function play(){
   if(playing){stopPlay();render();return}
+  if(running)begin($("title").textContent);
   const a=ctx(),from=hidden()||pos>=seq.length?0:pos,part=seq.slice(from);if(!part.length)return;
   const base=mode==="song"&&midi&&midi.index===cur?60e6/midi.tempo:100;
   const spb=60/(base*$("speed").value/100),t0=part[0].s;let end=0;
   playing=true;$("listen").textContent="■ Ferma";
+  running=false;playRef={t0,at:a.currentTime+.05,spb};
   part.forEach(n=>{const at=(n.s-t0)*spb,du=Math.max(.15,n.d*spb);beep(n.m,a.currentTime+.05+at,du);end=Math.max(end,at+du);
     if(!hidden())timers.push(setTimeout(()=>{$("big").textContent=nm(n.m);$("big").style.color=col(n.m);flash(n.m,"good")},at*1000))});
   timers.push(setTimeout(()=>{stopPlay();render();mutedUntil=performance.now()+600},end*1000+100));
@@ -359,25 +383,113 @@ $("mic").onclick=async()=>{
 };
 
 /* ---------- tastiera ---------- */
-(function(){
-  const whites=[];for(let m=LO;m<=HI;m++)if(!black(m))whites.push(m);
-  const w=100/whites.length;let i=0;
-  for(let m=LO;m<=HI;m++){
+let kbLo=0,kbHi=0;
+function buildKb(lo,hi){
+  if(lo===kbLo&&hi===kbHi)return;kbLo=lo;kbHi=hi;
+  const whites=[];for(let m=lo;m<=hi;m++)if(!black(m))whites.push(m);
+  const w=100/whites.length;let i=0;const keys=[];
+  for(let m=lo;m<=hi;m++){
     const k=document.createElement("button");k.id="k"+m;k.className="k "+(black(m)?"b":"w");
     k.style.left=(black(m)?i*w-w*.32:i*w)+"%";k.style.width=(black(m)?w*.64:w)+"%";
     k.textContent=nm(m)+(m===60?"•":"");k.setAttribute("aria-label",nm(m));
     if(!black(m))i++;
-    k.onpointerdown=()=>{beep(m,ctx().currentTime,.5);mutedUntil=performance.now()+700;played(m)};
+    k.onpointerdown=()=>{beep(m,ctx().currentTime,.5);mutedUntil=performance.now()+(running?0:700);played(m)};
     k.onclick=e=>{if(e.detail===0)k.onpointerdown()};
-    $("kb").append(k);
+    keys.push(k);
   }
-})();
+  $("kb").replaceChildren(...keys);
+  $("kb").style.minWidth=Math.min(780,whites.length*34)+"px";
+}
+/* nel gioco mostra solo i tasti che servono, almeno un'ottava */
+function rangeFor(){
+  if(!gameOn()||!seq.length)return[LO,HI];
+  let lo=Math.min(...seq.map(n=>n.m)),hi=Math.max(...seq.map(n=>n.m));
+  const whites=()=>{let c=0;for(let m=lo;m<=hi;m++)if(!black(m))c++;return c};
+  if(black(lo))lo--;if(black(hi))hi++;
+  while(whites()<8){if(hi<HI){hi++;if(black(hi))hi++}if(whites()<8&&lo>LO){lo--;if(black(lo))lo--}}
+  return[lo,hi];
+}
+
+/* ---------- gioco: note che scendono ---------- */
+let view=store.get("pb-view","game"),style="wait",running=false,now=0,lastT=0,ppb=70,points=0,combo=0,playRef=null;
+const gameOn=()=>view==="game"&&!hidden();
+const bps=()=>(mode==="song"&&midi&&midi.index===cur?60e6/midi.tempo:100)*$("speed").value/100/60;
+const win=()=>Math.max(.25,.6*bps());
+function layout(){
+  const g=gameOn();document.querySelector("main").classList.toggle("game",g);
+  const wrap=$("kbwrap"),home=g?$("slot"):$("kbcard");
+  if(wrap.parentNode!==home)home.prepend(wrap);
+  buildKb(...rangeFor());
+  $("vGame").setAttribute("aria-pressed",view==="game");$("vNotes").setAttribute("aria-pressed",view!=="game");
+  $("wait").setAttribute("aria-pressed",style==="wait");$("race").setAttribute("aria-pressed",style==="race");
+  $("go").hidden=!(g&&style==="race");$("go").textContent=running?"■ Stop":"🚀 Via!";
+  $("skip").hidden=g&&style==="race";
+}
+function score(){
+  if(!gameOn()){$("score").textContent="";return}
+  const best=(store.get("pb-best",{}))[$("title").textContent];
+  $("score").textContent=style==="race"?"Punti: "+points+(combo>1?" · serie "+combo+" 🔥":"")+(best?" · record "+best:""):"";
+}
+function draw(t){
+  requestAnimationFrame(draw);
+  const dt=Math.min(.1,(t-lastT)/1000||0);lastT=t;
+  if(!gameOn()||!seq.length)return;
+  if(playRef)now=playRef.t0+(ac.currentTime-playRef.at)/playRef.spb;
+  else if(running){
+    now+=dt*bps();
+    while(running&&seq[pos]&&now>seq[pos].s+win())miss();
+  }else if(style==="wait"){
+    const goal=seq[Math.min(pos,seq.length-1)].s+(pos>=seq.length?2:0);
+    now+=(goal-now)*Math.min(1,dt*8);
+  }else if(pos===0)now=seq[0].s-3;
+  const cv=$("game"),W=$("kb").clientWidth,H=Math.round(Math.max(220,Math.min(380,innerHeight*.42))),r=devicePixelRatio||1;
+  if(cv.width!==Math.round(W*r)||cv.height!==Math.round(H*r)){cv.width=Math.round(W*r);cv.height=Math.round(H*r);cv.style.width=W+"px";cv.style.height=H+"px"}
+  const c=cv.getContext("2d");c.setTransform(r,0,0,r,0,0);c.clearRect(0,0,W,H);
+  c.fillStyle="#ffffff14";
+  for(const k of $("kb").children)if(k.classList.contains("w"))c.fillRect(k.offsetLeft,0,1,H);
+  c.fillStyle="#ffd54f";c.fillRect(0,H-4,W,4);
+  c.textAlign="center";c.textBaseline="middle";
+  const from=running||playRef?0:pos;
+  for(let i=from;i<seq.length;i++){
+    const n=seq[i],y=H-4-(n.s-now)*ppb;
+    if(y<0)break;
+    if((running&&i<pos)||y>H+60)continue;
+    const k=$("k"+n.m);if(!k)continue;
+    const next=seq[i+1],h=Math.max(30,Math.min(n.d,next?next.s-n.s:n.d)*ppb-5),w=Math.max(26,k.offsetWidth-4),x=k.offsetLeft+k.offsetWidth/2;
+    c.fillStyle=col(n.m);c.beginPath();
+    if(c.roundRect)c.roundRect(x-w/2,y-h,w,h,10);else c.rect(x-w/2,y-h,w,h);
+    c.fill();
+    if(i===pos){c.strokeStyle="#fff";c.lineWidth=3;c.stroke()}
+    c.fillStyle="#fff";c.font="900 "+(black(n.m)?14:18)+"px system-ui,sans-serif";c.fillText(nm(n.m),x,Math.min(y-15,H-18));
+  }
+}
+function miss(){
+  errors++;combo=0;pos++;mood("oops");say("Mancata!","var(--no)");score();render();
+  if(pos>=seq.length)end();
+}
+function end(){
+  running=false;const all=store.get("pb-best",{}),key=$("title").textContent,record=points>(all[key]||0);
+  if(record){all[key]=points;store.set("pb-best",all)}
+  finish();say($("msg").textContent+" · "+points+" punti"+(record?" 🏆 nuovo record!":""),"var(--ok)");layout();score();
+}
+function startRace(){
+  if(running){begin($("title").textContent);return}
+  begin($("title").textContent);ctx();running=true;now=seq[0].s-3*Math.max(1,bps());layout();say("Pronti…");
+  $("kbwrap").scrollIntoView({block:"nearest"});
+}
 
 /* ---------- comandi ---------- */
 $("song").onchange=e=>{cur=+e.target.value;loadSong()};
 $("easy").onclick=()=>{version="easy";loadSong()};
 $("norm").onclick=()=>{version="normal";loadSong()};
 $("listen").onclick=play;
+const relesson=()=>mode==="song"?loadSong():exercise(exName);
+$("vGame").onclick=()=>{view="game";store.set("pb-view",view);relesson()};
+$("vNotes").onclick=()=>{view="notes";store.set("pb-view",view);relesson()};
+$("wait").onclick=()=>{style="wait";relesson()};
+$("race").onclick=()=>{style="race";relesson();say("Premi Via! e suona le note quando toccano la riga gialla")};
+$("go").onclick=startRace;
+addEventListener("resize",()=>render());
 $("restart").onclick=()=>{mode==="song"?loadSong():exercise(exName)};
 $("skip").onclick=()=>{if(pos<seq.length){pos++;errors++;render();if(pos===seq.length)finish()}};
 document.querySelectorAll("[data-ex]").forEach(b=>b.onclick=()=>{exercise(b.dataset.ex);scrollTo({top:0,behavior:"smooth"})});
@@ -435,7 +547,7 @@ $("imp").onchange=async e=>{
   e.target.value="";
 };
 const last=songs().findIndex(s=>s.title===store.get("pb-last",""));if(last>0)cur=last;
-fillSongs();loadSong();saveMine();
+fillSongs();loadSong();saveMine();requestAnimationFrame(draw);
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js");
 </script>
 </body>
