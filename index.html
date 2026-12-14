@@ -42,6 +42,7 @@ small,.mut{color:var(--mut)}
 @keyframes hop{40%{transform:translateY(-16px)}}
 @keyframes shake{25%{transform:rotate(-10deg)}75%{transform:rotate(10deg)}}
 @media (prefers-reduced-motion:reduce){#cat{animation:none!important}}
+select{max-width:100%;min-width:0;text-overflow:ellipsis}
 </style>
 </head>
 <body>
@@ -94,6 +95,7 @@ small,.mut{color:var(--mut)}
     <label class="file">📂 Carica MIDI<input type="file" id="f1" accept=".mid,.midi,.kar,audio/midi"></label>
     <label class="file">📂 MIDI semplificato per questa canzone<input type="file" id="f2" accept=".mid,.midi,audio/midi"></label>
     <select id="part" aria-label="Parte del MIDI con la melodia" hidden></select>
+    <span id="one" class="mut" hidden>Questo MIDI ha una sola traccia: non c'è nulla da scegliere.</span>
   </div>
   <div class="row" style="margin-top:8px">
     <button id="del" hidden>🗑 Elimina questa base</button>
@@ -240,6 +242,7 @@ function loadSong(){
   const s=songs()[cur];
   midi=s.parts?{parts:s.parts,div:s.div,tempo:s.tempo,index:cur}:null;
   $("part").hidden=!midi||s.parts.length<2;
+  $("one").hidden=!midi||s.parts.length>1;
   if(midi){$("part").replaceChildren(...s.parts.map((p,i)=>new Option(label(p,i),i)));$("part").value=s.part||0}
   $("del").hidden=cur<BUILTIN.length;store.set("pb-last",s.title);
   seq=version==="easy"?(s.easy||simplify(s.normal)):s.normal;
@@ -391,7 +394,7 @@ function usePart(i){
 $("f1").onchange=async e=>{
   const f=e.target.files[0];if(!f)return;
   try{
-    const x=parseMidi(await f.arrayBuffer(),f.name.replace(/\.(midi?|kar)$/i,"")),title=f.name.replace(/\.(midi?|kar)$/i,"");
+    const x=parseMidi(await f.arrayBuffer(),f.name.replace(/(\.(midi?|kar))+$/i,"")),title=f.name.replace(/(\.(midi?|kar))+$/i,"");
     if(BUILTIN.some(s=>s.title===title))throw Error("Rinomina il file: questo nome è di una canzone inclusa.");
     mine=mine.filter(s=>s.title!==title);mine.push({title,normal:[],easy:null,parts:x.parts,div:x.div,tempo:x.tempo});
     cur=songs().length-1;midi={...x,index:cur};
