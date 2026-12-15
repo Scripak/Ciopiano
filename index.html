@@ -132,6 +132,7 @@ main.game #kbwrap{margin:6px 0}
 
 <section class="card">
   <label class="row"><input type="checkbox" id="oct"> Richiedi anche l'ottava esatta (più difficile)</label>
+  <div class="row"><button id="fs">⛶ Schermo intero</button><label class="row"><input type="checkbox" id="awake" checked> Tieni lo schermo acceso</label></div>
   <label class="row">Sensibilità microfono <input type="range" id="sens" min="1" max="10" value="6"></label>
   <label class="row">Velocità (ascolto e sfida) <input type="range" id="speed" min="40" max="120" value="80"></label>
 </section>
@@ -490,6 +491,33 @@ $("wait").onclick=()=>{style="wait";relesson()};
 $("race").onclick=()=>{style="race";relesson();say("Premi Via! e suona le note quando toccano la riga gialla")};
 $("go").onclick=startRace;
 addEventListener("resize",()=>render());
+/* schermo intero e schermo sempre acceso */
+let lock=null;
+async function keepAwake(){
+  try{
+    if(!$("awake").checked||document.hidden||!navigator.wakeLock||lock)return;
+    lock=await navigator.wakeLock.request("screen");
+    lock.addEventListener("release",()=>{lock=null});
+  }catch{lock=null}
+}
+function freeAwake(){try{lock&&lock.release()}catch{}lock=null}
+$("awake").checked=store.get("pb-awake",true);
+$("awake").onchange=()=>{store.set("pb-awake",$("awake").checked);$("awake").checked?keepAwake():freeAwake()};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)keepAwake()});
+/* il permesso arriva solo dopo un tocco: si richiede al primo */
+addEventListener("pointerdown",keepAwake);
+const fsEl=document.documentElement;
+function fsOn(){return document.fullscreenElement||document.webkitFullscreenElement}
+function fsLabel(){$("fs").textContent=fsOn()?"✕ Esci da schermo intero":"⛶ Schermo intero"}
+if(!(fsEl.requestFullscreen||fsEl.webkitRequestFullscreen))$("fs").hidden=true;
+$("fs").onclick=async()=>{
+  try{
+    if(fsOn())await(document.exitFullscreen||document.webkitExitFullscreen).call(document);
+    else{await(fsEl.requestFullscreen||fsEl.webkitRequestFullscreen).call(fsEl);try{await screen.orientation.lock("landscape")}catch{}}
+  }catch{say("Schermo intero non disponibile qui.","var(--no)")}
+  fsLabel();
+};
+document.addEventListener("fullscreenchange",()=>{fsLabel();render()});
 $("restart").onclick=()=>{mode==="song"?loadSong():exercise(exName)};
 $("skip").onclick=()=>{if(pos<seq.length){pos++;errors++;render();if(pos===seq.length)finish()}};
 document.querySelectorAll("[data-ex]").forEach(b=>b.onclick=()=>{exercise(b.dataset.ex);scrollTo({top:0,behavior:"smooth"})});
